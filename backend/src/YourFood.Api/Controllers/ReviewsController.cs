@@ -31,8 +31,16 @@ public class ReviewsController : ControllerBase
         [FromQuery] Guid? storeId,
         [FromQuery] bool? onlyPendingInference,
         [FromQuery] bool? onlyFlagged,
-        CancellationToken ct) =>
-        Ok(await _reviewService.ListReviewsAsync(storeId, onlyPendingInference, onlyFlagged, ct));
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken ct)
+    {
+        var items = await _reviewService.ListReviewsAsync(storeId, onlyPendingInference, onlyFlagged, ct);
+        Response.Headers["X-Total-Count"] = items.Count.ToString();
+        if (page.HasValue && pageSize.HasValue && page > 0 && pageSize > 0)
+            return Ok(items.Skip((page.Value - 1) * pageSize.Value).Take(Math.Min(pageSize.Value, 100)).ToList());
+        return Ok(items);
+    }
 
     [HttpGet("{reviewId:guid}")]
     public async Task<ActionResult<ReviewDto>> GetById(Guid reviewId, CancellationToken ct) =>

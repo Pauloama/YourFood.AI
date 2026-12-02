@@ -11,6 +11,13 @@ public static class DatabaseSeeder
     {
         await context.Database.EnsureCreatedAsync(ct);
 
+        if (context.Database.IsRelational())
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                "ALTER TABLE \"Orders\" ADD COLUMN IF NOT EXISTS \"ConcurrencyStamp\" uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';",
+                ct);
+        }
+
         if (await context.Users.AnyAsync(ct))
             return;
 

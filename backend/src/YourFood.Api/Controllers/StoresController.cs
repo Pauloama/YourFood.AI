@@ -19,8 +19,19 @@ public class StoresController : ControllerBase
 
     [HttpGet]
     [AllowAnonymous]
-    public async Task<ActionResult<IReadOnlyList<StoreDto>>> List([FromQuery] string? search, [FromQuery] string? category, CancellationToken ct) =>
-        Ok(await _storeService.ListStoresAsync(search, category, ct));
+    public async Task<ActionResult<IReadOnlyList<StoreDto>>> List(
+        [FromQuery] string? search,
+        [FromQuery] string? category,
+        [FromQuery] int? page,
+        [FromQuery] int? pageSize,
+        CancellationToken ct)
+    {
+        var items = await _storeService.ListStoresAsync(search, category, ct);
+        Response.Headers["X-Total-Count"] = items.Count.ToString();
+        if (page.HasValue && pageSize.HasValue && page > 0 && pageSize > 0)
+            return Ok(items.Skip((page.Value - 1) * pageSize.Value).Take(Math.Min(pageSize.Value, 100)).ToList());
+        return Ok(items);
+    }
 
     [HttpGet("{storeId:guid}")]
     [AllowAnonymous]

@@ -14,7 +14,10 @@ const ASPECT_LABELS: Record<string, string> = Object.fromEntries(
 );
 
 export function MerchantPortalView() {
-  const [tab, setTab] = useState<'orders' | 'stores' | 'insights'>('orders');
+  const [tab, setTab] = useState<'orders' | 'stores' | 'insights'>(() => {
+    const hash = window.location.hash.replace('#', '');
+    return hash === 'stores' || hash === 'insights' ? hash : 'orders';
+  });
   const [stores, setStores] = useState<Store[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [analytics, setAnalytics] = useState<PipelineAnalytics | null>(null);
@@ -54,6 +57,18 @@ export function MerchantPortalView() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    window.history.replaceState(null, '', `#${tab}`);
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== 'orders') return;
+    const timer = window.setInterval(() => {
+      loadData();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [tab]);
 
   const handleCreateStore = async (e: FormEvent) => {
     e.preventDefault();

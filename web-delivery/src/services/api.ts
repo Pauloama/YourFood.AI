@@ -127,6 +127,10 @@ async function request<T>(
     throw new Error(translateApiError(text, response.status));
   }
 
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
   return (await response.json()) as T;
 }
 
@@ -141,6 +145,12 @@ export const deliveryApi = {
     request<AuthTokenResponse>('/api/v1/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password })
+    }),
+
+  logout: (refreshToken: string) =>
+    request<void>('/api/v1/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken })
     }),
 
   oauthExternalLogin: (provider: string, email: string, fullName: string, preferredRole: UserRole) =>

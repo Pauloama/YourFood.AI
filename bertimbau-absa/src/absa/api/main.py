@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import AsyncIterator
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from ..config import load_api_config
-from ..inference import ABSAPipeline
 from ..logging_config import get_logger, setup_logging
-from ..taxonomy import get_taxonomy
-from .dependencies import get_api_config, set_pipeline
+from .dependencies import (
+    get_api_config,
+    metrics_store,
+    reload_models_from_disk,
+    set_pipeline,
+)
 from .routes import router
 
 logger = get_logger(__name__)
@@ -27,35 +29,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Lifespan context manager: loads models on startup once."""
     config = get_api_config()
     setup_logging(level=config.log_level, log_full_text=config.log_full_text)
-    taxonomy = get_taxonomy()
 
-    aspect_path = Path(config.aspect_detector_path)
-    sentiment_path = Path(config.sentiment_classifier_path)
-
-    logger.info(
-        "app_startup_loading_models",
-        aspect_path=str(aspect_path),
-        sentiment_path=str(sentiment_path),
-    )
-
-    if aspect_path.exists() and sentiment_path.exists():
-        try:
-            pipeline = ABSAPipeline.from_artifacts(
-                aspect_detector_dir=aspect_path,
-                sentiment_classifier_dir=sentiment_path,
-                taxonomy=taxonomy,
-            )
-            set_pipeline(pipeline)
-            logger.info("models_loaded_successfully")
-        except Exception as e:
-            logger.error("failed_to_load_models_on_startup", error=str(e))
-            set_pipeline(None)
-    else:
+    loaded = reload_models_from_disk()
+    if not loaded:
         logger.warning(
             "model_artifacts_not_found_startup",
             msg="API started without models loaded. Returning 503 until models exist.",
         )
-        set_pipeline(None)
 
     yield
 
@@ -72,12 +52,18 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    raw_origins = os.environ.get(
+        "ABSA_ALLOWED_ORIGINS",
+        "http://localhost:5000,http://localhost:5173,http://localhost:5174",
+    )
+    allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip()]
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type", "X-Correlation-ID", "X-Admin-Key"],
     )
 
     @app.middleware("http")
@@ -89,6 +75,7 @@ def create_app() -> FastAPI:
         response: Response = await call_next(request)
 
         duration_ms = (time.perf_counter() - start_time) * 1000.0
+        metrics_store.record_request(response.status_code, duration_ms)
         response.headers["X-Correlation-ID"] = corr_id
         response.headers["X-Response-Time-Ms"] = f"{duration_ms:.2f}"
         return response

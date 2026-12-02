@@ -98,7 +98,10 @@ export function App() {
   const [password, setPassword] = useState('Admin@123');
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<'overview' | 'pipeline' | 'inference' | 'dataset'>('overview');
+  const [tab, setTab] = useState<'overview' | 'pipeline' | 'inference' | 'dataset'>(() => {
+    const hash = window.location.hash.replace('#', '');
+    return hash === 'pipeline' || hash === 'inference' || hash === 'dataset' ? hash : 'overview';
+  });
   const [health, setHealth] = useState<AbsaHealth | null>(null);
   const [analytics, setAnalytics] = useState<PipelineAnalytics | null>(null);
   const [jobs, setJobs] = useState<PipelineJob[]>([]);
@@ -149,6 +152,20 @@ export function App() {
     refreshAll();
   }, [session]);
 
+  useEffect(() => {
+    window.history.replaceState(null, '', `#${tab}`);
+  }, [tab]);
+
+  useEffect(() => {
+    if (!session) return;
+    const hasPendingJob = jobs.some((j) => j.status === 'Queued' || j.status === 'Running');
+    if (!hasPendingJob) return;
+    const timer = window.setInterval(() => {
+      refreshAll();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [session, jobs]);
+
   const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError(null);
@@ -165,8 +182,28 @@ export function App() {
   };
 
   const handleLogout = () => {
+    if (session?.refreshToken) {
+      consoleApi.logout(session.refreshToken).catch(() => {});
+    }
     saveSession(null);
     setSession(null);
+  };
+
+  const handleReloadModels = async () => {
+    setBanner(null);
+    try {
+      const updated = await consoleApi.reloadModels();
+      setHealth(updated);
+      setBanner({
+        type: updated.aspectModelLoaded && updated.sentimentModelLoaded ? 'ok' : 'err',
+        text:
+          updated.aspectModelLoaded && updated.sentimentModelLoaded
+            ? 'Modelos BERTimbau recarregados em memória sem reiniciar o serviço!'
+            : 'Recarga concluída, mas ainda não há artefatos treinados em bertimbau-absa/artifacts/.'
+      });
+    } catch (err) {
+      setBanner({ type: 'err', text: err instanceof Error ? err.message : 'Não foi possível recarregar os modelos.' });
+    }
   };
 
   const handleRunStep = async (step: PipelineStepType) => {
@@ -177,11 +214,13 @@ export function App() {
       setSelectedJob(job);
       const label = STEP_LABELS[step] || step;
       setBanner({
-        type: job.status === 'Succeeded' ? 'ok' : 'err',
+        type: job.status === 'Succeeded' || job.status === 'Queued' || job.status === 'Running' ? 'ok' : 'err',
         text:
-          job.status === 'Succeeded'
-            ? `Etapa "${label}" concluída com sucesso! Veja os detalhes nos logs abaixo.`
-            : `Etapa "${label}" falhou (código ${job.exitCode ?? 'N/A'}). Verifique os logs de erro abaixo.`
+          job.status === 'Queued' || job.status === 'Running'
+            ? `Etapa "${label}" enfileirada em segundo plano! O status será atualizado automaticamente.`
+            : job.status === 'Succeeded'
+              ? `Etapa "${label}" concluída com sucesso! Veja os detalhes nos logs abaixo.`
+              : `Etapa "${label}" falhou (código ${job.exitCode ?? 'N/A'}). Verifique os logs de erro abaixo.`
       });
       await refreshAll();
     } catch (err) {
@@ -313,6 +352,9 @@ export function App() {
           <span className={`badge ${health?.status === 'ok' ? 'badge-ok' : 'badge-err'}`}>
             <Activity size={13} /> API ML: {health?.status === 'ok' ? 'Online' : 'Offline'}
           </span>
+          <button className="btn-topbar" onClick={handleReloadModels}>
+            <Sparkles size={14} /> Recarregar Modelos
+          </button>
           <button className="btn-topbar" onClick={refreshAll}>
             <RefreshCw size={14} /> Atualizar
           </button>

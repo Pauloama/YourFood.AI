@@ -65,7 +65,19 @@ export function saveSession(session: AuthTokenResponse | null): void {
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function refreshAccessToken(refreshToken: string): Promise<AuthTokenResponse | null> {
+  const response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken })
+  });
+  if (!response.ok) return null;
+  const refreshed = (await response.json()) as AuthTokenResponse;
+  saveSession(refreshed);
+  return refreshed;
+}
+
+async function request<T>(path: string, options: RequestInit = {}, retryOnUnauthorized = true): Promise<T> {
   const session = getStoredSession();
   const headers = new Headers(options.headers);
   headers.set('Content-Type', 'application/json');
@@ -82,9 +94,21 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new Error('Sem conexão com o backend. Verifique se o container backend-api está ativo.');
   }
 
+  if (response.status === 401 && retryOnUnauthorized && session?.refreshToken) {
+    const refreshed = await refreshAccessToken(session.refreshToken);
+    if (refreshed) {
+      return request<T>(path, options, false);
+    }
+    saveSession(null);
+  }
+
   if (!response.ok) {
     const raw = await response.text();
     throw new Error(translateConsoleError(raw, response.status));
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return (await response.json()) as T;
@@ -97,7 +121,14 @@ export const consoleApi = {
       body: JSON.stringify({ email, password })
     }),
 
+  logout: (refreshToken: string) =>
+    request<void>('/api/v1/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken })
+    }),
+
   getHealth: () => request<AbsaHealth>('/api/v1/pipeline/health'),
+  reloadModels: () => request<AbsaHealth>('/api/v1/pipeline/reload-models', { method: 'POST' }),
   getAnalytics: () => request<PipelineAnalytics>('/api/v1/pipeline/analytics'),
   getJobs: () => request<PipelineJob[]>('/api/v1/pipeline/jobs?limit=30'),
   getAuditLogs: () => request<AuditLog[]>('/api/v1/pipeline/audit-logs?limit=50'),

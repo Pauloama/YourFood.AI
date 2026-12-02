@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using YourFood.Application.Interfaces;
 using YourFood.Domain.Entities;
 using YourFood.Domain.Exceptions;
@@ -77,6 +80,18 @@ public class GlobalExceptionMiddleware
             };
             await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
         }
+        catch (DbUpdateConcurrencyException)
+        {
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            context.Response.ContentType = "application/json";
+            var payload = new
+            {
+                code = "CONCURRENCY_CONFLICT",
+                message = "The resource was modified concurrently. Reload and try again.",
+                correlationId = context.Items["CorrelationId"]?.ToString()
+            };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(payload));
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled exception on {Path}", context.Request.Path);
@@ -96,6 +111,7 @@ public class GlobalExceptionMiddleware
 public class IdempotencyMiddleware
 {
     private const string HeaderName = "Idempotency-Key";
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> InFlightLocks = new();
     private readonly RequestDelegate _next;
 
     public IdempotencyMiddleware(RequestDelegate next)
@@ -113,54 +129,67 @@ public class IdempotencyMiddleware
             return;
         }
 
-        var key = rawKey.ToString().Trim();
+        var actorScope = context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anonymous";
+        var scopedKey = $"{actorScope}:{rawKey.ToString().Trim()}";
         var path = context.Request.Path.Value ?? string.Empty;
+        var lockKey = $"{scopedKey}:{path}";
+        var gate = InFlightLocks.GetOrAdd(lockKey, _ => new SemaphoreSlim(1, 1));
 
-        context.Request.EnableBuffering();
-        using var reader = new StreamReader(context.Request.Body, Encoding.UTF8, leaveOpen: true);
-        var requestBody = await reader.ReadToEndAsync();
-        context.Request.Body.Position = 0;
-
-        var requestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(requestBody))).ToLowerInvariant();
-        var existing = await repository.GetByKeyAsync(key, path);
-
-        if (existing is not null)
+        await gate.WaitAsync(context.RequestAborted);
+        try
         {
-            if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
+            context.Request.EnableBuffering();
+            using var reader = new StreamReader(context.Request.Body, Encoding.UTF8, leaveOpen: true);
+            var requestBody = await reader.ReadToEndAsync();
+            context.Request.Body.Position = 0;
+
+            var requestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(requestBody))).ToLowerInvariant();
+            var existing = await repository.GetByKeyAsync(scopedKey, path, context.RequestAborted);
+
+            if (existing is not null)
             {
-                context.Response.StatusCode = StatusCodes.Status409Conflict;
-                context.Response.ContentType = "application/json";
-                await context.Response.WriteAsync(JsonSerializer.Serialize(new
+                if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
                 {
-                    code = "IDEMPOTENCY_CONFLICT",
-                    message = "Idempotency-Key was reused with a different request payload."
-                }));
+                    context.Response.StatusCode = StatusCodes.Status409Conflict;
+                    context.Response.ContentType = "application/json";
+                    await context.Response.WriteAsync(JsonSerializer.Serialize(new
+                    {
+                        code = "IDEMPOTENCY_CONFLICT",
+                        message = "Idempotency-Key was reused with a different request payload."
+                    }));
+                    return;
+                }
+
+                context.Response.StatusCode = existing.ResponseStatusCode;
+                context.Response.ContentType = "application/json";
+                context.Response.Headers["X-Idempotency-Replayed"] = "true";
+                await context.Response.WriteAsync(existing.ResponseBody);
                 return;
             }
 
-            context.Response.StatusCode = existing.ResponseStatusCode;
-            context.Response.ContentType = "application/json";
-            context.Response.Headers["X-Idempotency-Replayed"] = "true";
-            await context.Response.WriteAsync(existing.ResponseBody);
-            return;
+            var originalBody = context.Response.Body;
+            using var memStream = new MemoryStream();
+            context.Response.Body = memStream;
+
+            await _next(context);
+
+            memStream.Position = 0;
+            var responseText = await new StreamReader(memStream, Encoding.UTF8).ReadToEndAsync();
+            memStream.Position = 0;
+            await memStream.CopyToAsync(originalBody);
+            context.Response.Body = originalBody;
+
+            if (context.Response.StatusCode is >= 200 and < 300)
+            {
+                await repository.AddAsync(new IdempotencyRecord(scopedKey, path, requestHash, context.Response.StatusCode, responseText, TimeSpan.FromHours(24)), context.RequestAborted);
+                await unitOfWork.SaveChangesAsync(context.RequestAborted);
+            }
         }
-
-        var originalBody = context.Response.Body;
-        using var memStream = new MemoryStream();
-        context.Response.Body = memStream;
-
-        await _next(context);
-
-        memStream.Position = 0;
-        var responseText = await new StreamReader(memStream, Encoding.UTF8).ReadToEndAsync();
-        memStream.Position = 0;
-        await memStream.CopyToAsync(originalBody);
-        context.Response.Body = originalBody;
-
-        if (context.Response.StatusCode is >= 200 and < 300)
+        finally
         {
-            await repository.AddAsync(new IdempotencyRecord(key, path, requestHash, context.Response.StatusCode, responseText, TimeSpan.FromHours(24)));
-            await unitOfWork.SaveChangesAsync();
+            gate.Release();
+            if (gate.CurrentCount == 1)
+                InFlightLocks.TryRemove(lockKey, out _);
         }
     }
 }

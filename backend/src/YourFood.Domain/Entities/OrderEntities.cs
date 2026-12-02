@@ -26,6 +26,7 @@ public class Order : BaseEntity
     public decimal TotalAmount { get; private set; }
     public string CurrencyCode { get; private set; } = "BRL";
     public string? Notes { get; private set; }
+    public Guid ConcurrencyStamp { get; private set; } = Guid.NewGuid();
 
     public User Customer { get; private set; } = null!;
     public Store Store { get; private set; } = null!;
@@ -85,6 +86,7 @@ public class Order : BaseEntity
             LedgerEntries.Add(new LedgerEntry(Id, LedgerEntryType.MerchantSettlement, SubtotalAmount, CurrencyCode, "Merchant settlement on delivery"));
         }
 
+        ConcurrencyStamp = Guid.NewGuid();
         Touch();
     }
 }

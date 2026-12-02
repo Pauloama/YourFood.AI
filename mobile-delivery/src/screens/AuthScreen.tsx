@@ -38,7 +38,8 @@ export function AuthScreen({ onAuthenticated }: Props) {
     setError(null);
     setLoading(true);
     try {
-      const targetEmail = role === 'StoreOwner' ? `mobile.merchant.${provider}@yourfood.ai` : `mobile.customer.${provider}@yourfood.ai`;
+      const targetEmail =
+        role === 'StoreOwner' ? `mobile.merchant.${provider}@yourfood.ai` : `mobile.customer.${provider}@yourfood.ai`;
       const session = await mobileApi.oauthExternalLogin(provider, targetEmail, `Usuário ${provider}`, role);
       await persistSession(session);
       onAuthenticated(session);
@@ -52,21 +53,21 @@ export function AuthScreen({ onAuthenticated }: Props) {
   return (
     <ScrollView contentContainerStyle={s.container}>
       <View style={s.card}>
-        <Text style={s.title}>YourFood.AI Mobile</Text>
-        <Text style={s.subtitle}>Delivery & Coleta de Dados para Pipeline BERTimbau ABSA</Text>
+        <Text style={s.cardHeading}>YourFood.AI</Text>
+        <Text style={s.subtitle}>Seu delivery favorito com avaliações inteligentes</Text>
 
         <View style={s.row}>
           <TouchableOpacity
-            style={[s.buttonSecondary, mode === 'login' && s.tabActive]}
+            style={[s.buttonSecondary, { flex: 1 }, mode === 'login' && s.tabActive]}
             onPress={() => setMode('login')}
           >
-            <Text style={s.buttonText}>Entrar</Text>
+            <Text style={mode === 'login' ? s.buttonText : s.buttonSecondaryText}>Entrar</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[s.buttonSecondary, mode === 'register' && s.tabActive]}
+            style={[s.buttonSecondary, { flex: 1 }, mode === 'register' && s.tabActive]}
             onPress={() => setMode('register')}
           >
-            <Text style={s.buttonText}>Cadastrar</Text>
+            <Text style={mode === 'register' ? s.buttonText : s.buttonSecondaryText}>Cadastrar</Text>
           </TouchableOpacity>
         </View>
 
@@ -76,7 +77,7 @@ export function AuthScreen({ onAuthenticated }: Props) {
           <TextInput
             style={s.input}
             placeholder="Nome completo"
-            placeholderTextColor="#64748b"
+            placeholderTextColor="#9ca3af"
             value={fullName}
             onChangeText={setFullName}
           />
@@ -85,7 +86,7 @@ export function AuthScreen({ onAuthenticated }: Props) {
         <TextInput
           style={s.input}
           placeholder="E-mail"
-          placeholderTextColor="#64748b"
+          placeholderTextColor="#9ca3af"
           autoCapitalize="none"
           value={email}
           onChangeText={setEmail}
@@ -94,7 +95,7 @@ export function AuthScreen({ onAuthenticated }: Props) {
         <TextInput
           style={s.input}
           placeholder="Senha"
-          placeholderTextColor="#64748b"
+          placeholderTextColor="#9ca3af"
           secureTextEntry
           value={password}
           onChangeText={setPassword}
@@ -102,29 +103,29 @@ export function AuthScreen({ onAuthenticated }: Props) {
 
         <View style={s.row}>
           <TouchableOpacity
-            style={[s.buttonSecondary, role === 'Customer' && s.tabActive]}
+            style={[s.buttonSecondary, { flex: 1 }, role === 'Customer' && s.tabActive]}
             onPress={() => setRole('Customer')}
           >
-            <Text style={s.buttonText}>Cliente</Text>
+            <Text style={role === 'Customer' ? s.buttonText : s.buttonSecondaryText}>Cliente</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[s.buttonSecondary, role === 'StoreOwner' && s.tabActive]}
+            style={[s.buttonSecondary, { flex: 1 }, role === 'StoreOwner' && s.tabActive]}
             onPress={() => setRole('StoreOwner')}
           >
-            <Text style={s.buttonText}>Restaurante</Text>
+            <Text style={role === 'StoreOwner' ? s.buttonText : s.buttonSecondaryText}>Restaurante</Text>
           </TouchableOpacity>
         </View>
 
         <TouchableOpacity style={s.buttonPrimary} onPress={handleSubmit} disabled={loading}>
-          <Text style={s.buttonText}>{loading ? 'Carregando...' : mode === 'login' ? 'Entrar (JWT)' : 'Criar Conta'}</Text>
+          <Text style={s.buttonText}>{loading ? 'Carregando...' : mode === 'login' ? 'Entrar' : 'Criar Conta'}</Text>
         </TouchableOpacity>
 
         <View style={s.row}>
           <TouchableOpacity style={[s.buttonSecondary, { flex: 1 }]} onPress={() => handleOAuth('google')}>
-            <Text style={s.buttonText}>OAuth2 Google</Text>
+            <Text style={s.buttonSecondaryText}>Google OAuth2</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[s.buttonSecondary, { flex: 1 }]} onPress={() => handleOAuth('github')}>
-            <Text style={s.buttonText}>OAuth2 GitHub</Text>
+            <Text style={s.buttonSecondaryText}>GitHub OAuth2</Text>
           </TouchableOpacity>
         </View>
       </View>

@@ -29,6 +29,7 @@ public class PipelineOrchestrationService : IPipelineOrchestrationService
     private readonly IAuditLogRepository _auditLogs;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IPipelineProcessRunner _runner;
+    private readonly IPipelineJobQueue _jobQueue;
     private readonly IAuditTrailService _audit;
 
     public PipelineOrchestrationService(
@@ -39,6 +40,7 @@ public class PipelineOrchestrationService : IPipelineOrchestrationService
         IAuditLogRepository auditLogs,
         IUnitOfWork unitOfWork,
         IPipelineProcessRunner runner,
+        IPipelineJobQueue jobQueue,
         IAuditTrailService audit)
     {
         _reviews = reviews;
@@ -48,6 +50,7 @@ public class PipelineOrchestrationService : IPipelineOrchestrationService
         _auditLogs = auditLogs;
         _unitOfWork = unitOfWork;
         _runner = runner;
+        _jobQueue = jobQueue;
         _audit = audit;
     }
 
@@ -116,6 +119,20 @@ public class PipelineOrchestrationService : IPipelineOrchestrationService
 
         var preview = _runner.BuildCommandPreview(request.Step, datasetFile, request.Seed);
         var job = new PipelineJob(request.Step, actorId, preview);
+
+        var isLongRunningStep = request.Step is PipelineStepType.TrainAspectDetector
+            or PipelineStepType.TrainSentimentClassifier
+            or PipelineStepType.EvaluatePipeline
+            or PipelineStepType.ExportModels;
+
+        if (isLongRunningStep)
+        {
+            await _jobs.AddAsync(job, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            await _jobQueue.EnqueueAsync(new PipelineJobWorkItem(job.Id, request.Step, datasetFile, request.Seed, actorId), ct);
+            return MapJob(job);
+        }
+
         job.MarkRunning();
         await _jobs.AddAsync(job, ct);
         await _unitOfWork.SaveChangesAsync(ct);

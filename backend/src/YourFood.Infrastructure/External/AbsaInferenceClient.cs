@@ -12,6 +12,7 @@ public class AbsaServiceSettings
     public string BaseUrl { get; set; } = "http://localhost:8000";
     public string PipelineRootPath { get; set; } = "../bertimbau-absa";
     public string PythonExecutable { get; set; } = "python";
+    public string AdminApiKey { get; set; } = "yourfood-internal-admin-key";
 }
 
 public class AbsaInferenceClient : IAbsaInferenceClient
@@ -50,6 +51,28 @@ public class AbsaInferenceClient : IAbsaInferenceClient
         {
             return new AbsaHealthDto("offline", false, false, _settings.BaseUrl);
         }
+    }
+
+    public async Task<AbsaHealthDto> ReloadModelsAsync(string? correlationId = null, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/admin/reload-models");
+        request.Headers.Add("X-Admin-Key", _settings.AdminApiKey);
+        if (!string.IsNullOrWhiteSpace(correlationId))
+            request.Headers.Add("X-Correlation-ID", correlationId);
+
+        using var response = await _httpClient.SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync(ct);
+            throw new DomainException($"ABSA reload service returned {(int)response.StatusCode}: {body}", "ABSA_RELOAD_ERROR", (int)response.StatusCode);
+        }
+
+        var payload = await response.Content.ReadFromJsonAsync<AbsaHealthPayload>(JsonOptions, ct);
+        return new AbsaHealthDto(
+            payload?.Status ?? "unknown",
+            payload?.AspectModelLoaded ?? false,
+            payload?.SentimentModelLoaded ?? false,
+            _settings.BaseUrl);
     }
 
     public async Task<AbsaAnalysisResponseDto> AnalyzeAsync(string reviewId, string text, string? correlationId = null, CancellationToken ct = default)

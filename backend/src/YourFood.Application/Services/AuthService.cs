@@ -14,6 +14,7 @@ public interface IAuthService
     Task<AuthTokenResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default);
     Task<AuthTokenResponse> LoginAsync(LoginRequest request, CancellationToken ct = default);
     Task<AuthTokenResponse> RefreshAsync(RefreshTokenRequest request, CancellationToken ct = default);
+    Task LogoutAsync(Guid userId, RefreshTokenRequest request, CancellationToken ct = default);
     Task<OAuthAuthorizeResponse> CreateAuthorizationCodeAsync(Guid userId, OAuthAuthorizeRequest request, CancellationToken ct = default);
     Task<AuthTokenResponse> ExchangeOAuthTokenAsync(OAuthTokenRequest request, CancellationToken ct = default);
     Task<AuthTokenResponse> ExternalOAuthLoginAsync(OAuthExternalLoginRequest request, CancellationToken ct = default);
@@ -44,6 +45,9 @@ public class AuthService : IAuthService
 
     public async Task<AuthTokenResponse> RegisterAsync(RegisterRequest request, CancellationToken ct = default)
     {
+        if (request.Role == UserRole.Admin)
+            throw new ForbiddenException("Self-registration as Admin is not permitted.");
+
         if (string.IsNullOrWhiteSpace(request.FullName) || string.IsNullOrWhiteSpace(request.Email) || request.Password.Length < 6)
             throw new DomainException("Invalid registration credentials.", "INVALID_REGISTRATION");
 
@@ -97,6 +101,22 @@ public class AuthService : IAuthService
         await _unitOfWork.SaveChangesAsync(ct);
 
         return new AuthTokenResponse(accessToken, rawNew, "Bearer", expiresIn, MapUser(user));
+    }
+
+    public async Task LogoutAsync(Guid userId, RefreshTokenRequest request, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.RefreshToken))
+            return;
+
+        var hash = _jwtTokenService.ComputeHash(request.RefreshToken);
+        var stored = await _users.GetRefreshTokenByHashAsync(hash, ct);
+
+        if (stored is not null && stored.UserId == userId && stored.IsActive)
+        {
+            stored.Revoke();
+            await _audit.RecordAsync(userId, "USER_LOGOUT", nameof(User), userId.ToString(), new { RevokedTokenId = stored.Id }, "Refresh token revoked on logout", ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
     }
 
     public async Task<OAuthAuthorizeResponse> CreateAuthorizationCodeAsync(Guid userId, OAuthAuthorizeRequest request, CancellationToken ct = default)
@@ -173,12 +193,13 @@ public class AuthService : IAuthService
 
         if (user is null)
         {
+            var requestedRole = request.PreferredRole == UserRole.StoreOwner ? UserRole.StoreOwner : UserRole.Customer;
             var generatedPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
             user = new User(
                 request.FullName,
                 request.Email,
                 _passwordHasher.Hash(generatedPassword),
-                request.PreferredRole ?? UserRole.Customer,
+                requestedRole,
                 provider,
                 request.ExternalSubject);
 

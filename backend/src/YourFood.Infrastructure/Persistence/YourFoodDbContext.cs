@@ -75,6 +75,7 @@ public class YourFoodDbContext : DbContext
             e.Property(x => x.DeliveryFeeAmount).HasPrecision(18, 2);
             e.Property(x => x.TotalAmount).HasPrecision(18, 2);
             e.Property(x => x.CurrencyCode).HasMaxLength(8).IsRequired();
+            e.Property(x => x.ConcurrencyStamp).IsConcurrencyToken();
             e.HasOne(x => x.Customer).WithMany(u => u.Orders).HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Store).WithMany(s => s.Orders).HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
         });

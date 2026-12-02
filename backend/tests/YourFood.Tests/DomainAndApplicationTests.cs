@@ -94,6 +94,7 @@ public class DomainAndApplicationTests
             new AuditLogRepository(db),
             new UnitOfWork(db),
             new FakePipelineRunner(),
+            new FakeJobQueue(),
             audit);
 
         var admin = await db.Users.FirstAsync(u => u.Role == UserRole.Admin);
@@ -145,5 +146,10 @@ public class DomainAndApplicationTests
         public string SaveDatasetFile(string fileName, string content) => fileName;
         public Task<(int ExitCode, string OutputLog, string ErrorLog, string? ReportJson)> ExecuteStepAsync(PipelineStepType step, string? datasetFileName, int seed, CancellationToken ct = default) =>
             Task.FromResult((0, "ok", string.Empty, (string?)null));
+    }
+
+    private sealed class FakeJobQueue : IPipelineJobQueue
+    {
+        public ValueTask EnqueueAsync(PipelineJobWorkItem item, CancellationToken ct = default) => ValueTask.CompletedTask;
     }
 }

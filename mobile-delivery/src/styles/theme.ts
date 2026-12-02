@@ -24,6 +24,24 @@ export const themeStyles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700'
   },
+  cardHeading: {
+    color: '#1c1917',
+    fontSize: 22,
+    fontWeight: '800'
+  },
+  headerSubtitle: {
+    color: 'rgba(255, 255, 255, 0.9)',
+    fontSize: 13
+  },
+  headerButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    alignItems: 'center'
+  },
   subtitle: {
     color: '#6b625b',
     fontSize: 13
@@ -79,6 +97,11 @@ export const themeStyles = StyleSheet.create({
   },
   buttonText: {
     color: '#ffffff',
+    fontWeight: '700',
+    fontSize: 14
+  },
+  buttonSecondaryText: {
+    color: '#1c1917',
     fontWeight: '700',
     fontSize: 14
   },

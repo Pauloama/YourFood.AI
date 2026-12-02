@@ -179,7 +179,7 @@ def train_aspect_detector(
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_amp = mixed_precision and device.type == "cuda"
-    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     model.to(device)
 
@@ -200,7 +200,7 @@ def train_aspect_detector(
         weight_decay=weight_decay,
     )
 
-    total_steps = (len(train_loader) // gradient_accumulation_steps) * epochs
+    total_steps = max(1, (len(train_loader) // gradient_accumulation_steps) * epochs)
     warmup_steps = int(total_steps * warmup_ratio)
 
     from transformers import get_linear_schedule_with_warmup
@@ -228,6 +228,7 @@ def train_aspect_detector(
 
     for epoch in range(1, epochs + 1):
         model.train()
+        optimizer.zero_grad()
         total_train_loss = 0.0
 
         for step, batch in enumerate(train_loader):
@@ -238,7 +239,7 @@ def train_aspect_detector(
                 token_type_ids = token_type_ids.to(device)
             labels = batch["labels"].to(device)
 
-            with torch.cuda.amp.autocast(enabled=use_amp):
+            with torch.amp.autocast("cuda", enabled=use_amp):
                 outputs = model(
                     input_ids=input_ids,
                     attention_mask=attention_mask,

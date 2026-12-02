@@ -127,7 +127,7 @@ export function CustomerFlowScreen() {
                   style={[s.buttonSecondary, reviewRating === star && s.tabActive]}
                   onPress={() => setReviewRating(star)}
                 >
-                  <Text style={s.buttonText}>{star}★</Text>
+                  <Text style={reviewRating === star ? s.buttonText : s.buttonSecondaryText}>{star}★</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -139,7 +139,7 @@ export function CustomerFlowScreen() {
                   style={[s.buttonSecondary, selectedAspect === asp && s.tabActive]}
                   onPress={() => setSelectedAspect(asp)}
                 >
-                  <Text style={s.buttonText}>{asp}</Text>
+                  <Text style={selectedAspect === asp ? s.buttonText : s.buttonSecondaryText}>{asp}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -150,22 +150,22 @@ export function CustomerFlowScreen() {
                   style={[s.buttonSecondary, selectedSentiment === sent && s.tabActive]}
                   onPress={() => setSelectedSentiment(sent)}
                 >
-                  <Text style={s.buttonText}>{sent}</Text>
+                  <Text style={selectedSentiment === sent ? s.buttonText : s.buttonSecondaryText}>{sent}</Text>
                 </TouchableOpacity>
               ))}
               <TouchableOpacity
                 style={s.buttonSecondary}
                 onPress={() => setAnnotations((prev) => [...prev, { aspect: selectedAspect, sentiment: selectedSentiment }])}
               >
-                <Text style={s.buttonText}>+ Tag</Text>
+                <Text style={s.buttonSecondaryText}>+ Tag</Text>
               </TouchableOpacity>
             </View>
             <View style={s.row}>
               <TouchableOpacity style={[s.buttonPrimary, { flex: 1 }]} onPress={submitReview}>
-                <Text style={s.buttonText}>Enviar Avaliação ao Pipeline</Text>
+                <Text style={s.buttonText}>Enviar Avaliação</Text>
               </TouchableOpacity>
               <TouchableOpacity style={s.buttonSecondary} onPress={() => setReviewOrder(null)}>
-                <Text style={s.buttonText}>Cancelar</Text>
+                <Text style={s.buttonSecondaryText}>Cancelar</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -194,9 +194,9 @@ export function CustomerFlowScreen() {
         {tab === 'stores' && selectedStore && (
           <>
             <TouchableOpacity style={s.buttonSecondary} onPress={() => setSelectedStore(null)}>
-              <Text style={s.buttonText}>Voltar às Lojas</Text>
+              <Text style={s.buttonSecondaryText}>Voltar às Lojas</Text>
             </TouchableOpacity>
-            <Text style={s.title}>{selectedStore.name}</Text>
+            <Text style={s.cardHeading}>{selectedStore.name}</Text>
             {selectedStore.menuItems.map((item) => (
               <View key={item.id} style={s.card}>
                 <View style={s.rowBetween}>
@@ -248,10 +248,10 @@ export function CustomerFlowScreen() {
 
       <View style={s.tabBar}>
         <TouchableOpacity style={[s.tabItem, tab === 'stores' && s.tabActive]} onPress={() => setTab('stores')}>
-          <Text style={s.buttonText}>Restaurantes</Text>
+          <Text style={tab === 'stores' ? s.buttonText : s.buttonSecondaryText}>Restaurantes</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tabItem, tab === 'orders' && s.tabActive]} onPress={() => setTab('orders')}>
-          <Text style={s.buttonText}>Pedidos ({orders.length})</Text>
+          <Text style={tab === 'orders' ? s.buttonText : s.buttonSecondaryText}>Pedidos ({orders.length})</Text>
         </TouchableOpacity>
       </View>
     </View>

@@ -158,3 +158,21 @@ def test_diagnostic_sentiment_valid(client, mock_pipeline):
     data = response.json()
     assert data["predictedSentiment"] == "positivo"
     assert data["aspect"] == "sabor"
+
+
+def test_metrics_endpoint_returns_prometheus_format(client):
+    response = client.get("/metrics")
+    assert response.status_code == 200
+    assert "absa_http_requests_total" in response.text
+    assert "absa_latency_ms_p95" in response.text
+
+
+def test_reload_models_requires_valid_admin_key(client):
+    unauth = client.post("/api/v1/admin/reload-models")
+    assert unauth.status_code == 403
+    auth = client.post(
+        "/api/v1/admin/reload-models",
+        headers={"X-Admin-Key": "yourfood-internal-admin-key"},
+    )
+    assert auth.status_code == 200
+    assert auth.json()["status"] == "ok"

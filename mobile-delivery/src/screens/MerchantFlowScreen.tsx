@@ -135,10 +135,10 @@ export function MerchantFlowScreen() {
 
       <View style={s.tabBar}>
         <TouchableOpacity style={[s.tabItem, tab === 'orders' && s.tabActive]} onPress={() => setTab('orders')}>
-          <Text style={s.buttonText}>Pedidos ({orders.length})</Text>
+          <Text style={tab === 'orders' ? s.buttonText : s.buttonSecondaryText}>Pedidos ({orders.length})</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.tabItem, tab === 'stores' && s.tabActive]} onPress={() => setTab('stores')}>
-          <Text style={s.buttonText}>Lojas ({stores.length})</Text>
+          <Text style={tab === 'stores' ? s.buttonText : s.buttonSecondaryText}>Lojas ({stores.length})</Text>
         </TouchableOpacity>
       </View>
     </View>

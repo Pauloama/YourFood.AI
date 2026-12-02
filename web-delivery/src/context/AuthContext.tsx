@@ -36,6 +36,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = () => {
+    if (session?.refreshToken) {
+      deliveryApi.logout(session.refreshToken).catch(() => {});
+    }
     saveSession(null);
     setSession(null);
   };

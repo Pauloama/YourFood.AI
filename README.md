@@ -146,13 +146,16 @@ Centralizada e compartilhada entre o pipeline ML ([configs/taxonomy.yaml](./bert
 - **Repository Pattern & Unit of Work**: Repositórios especializados (`IUserRepository`, `IStoreRepository`, `IOrderRepository`, `IReviewRepository`, `IPipelineJobRepository`, `IAuditLogRepository`, `IIdempotencyRepository`) com commits atômicos via `IUnitOfWork`.
 - **Clean Code sem comentários**: Todo o código-fonte do backend, web delivery, mobile e console MLOps foi escrito com nomes autoexplicativos, métodos coesos e zero comentários.
 - **Segurança JWT & OAuth2**:
-  - Access Tokens JWT (HMAC-SHA256) + rotação e revogação de Refresh Tokens com hash SHA-256 em banco.
+  - Access Tokens JWT (HMAC-SHA256) + rotação e revogação de Refresh Tokens com hash SHA-256 em banco (incluindo `POST /api/v1/auth/logout` e refresh automático nos clientes Web/Mobile/MLOps).
+  - Auto-registro público restrito a `Customer` e `StoreOwner` (criação de `Admin` bloqueada com HTTP `403`), aliado a **Rate Limiting** (`30 req/min` por IP) nos endpoints de autenticação e **CORS restrito por origens configuráveis**.
   - Fluxo **OAuth2 Authorization Code + PKCE** (`/api/v1/auth/oauth2/authorize` e `/api/v1/auth/oauth2/token`) e SSO externo (`/api/v1/auth/oauth2/external`).
   - RBAC estrito por perfil (`Customer`, `StoreOwner`, `Admin`).
-- **Padrões Fintech**:
-  - **Idempotência**: Middleware `Idempotency-Key` prevenindo criação duplicada de pedidos/avaliações com validação de hash SHA-256 do payload (`409 Conflict` em reuso divergente e replay seguro em retentativas).
+- **Padrões Fintech & Confiabilidade**:
+  - **Idempotência**: Middleware `Idempotency-Key` isolado por ator com lock concorrente por chave e validação de hash SHA-256 do payload (`409 Conflict` em reuso divergente e replay seguro em retentativas).
+  - **Controle de Concorrência Otimista**: `Order.ConcurrencyStamp` validado pelo EF Core (retorna HTTP `409 Conflict` em transições simultâneas de status).
+  - **Execução Assíncrona de Jobs MLOps**: Etapas longas de treino/avaliação executadas em `BackgroundService` (`IPipelineJobQueue`) com polling automático na UI e hot-reload dos pesos via `POST /api/v1/pipeline/reload-models`.
   - **Trilha de Auditoria Imutável**: Tabela `AuditLogs` gravando ator, ação, entidade, `X-Correlation-ID` e hash SHA-256 de cada operação sensível.
-  - **Rastreabilidade distribuída**: Cabeçalho `X-Correlation-ID` propagado do frontend até o backend .NET e a API FastAPI do BERTimbau.
+  - **Observabilidade & Rastreabilidade**: Cabeçalho `X-Correlation-ID` propagado ponta a ponta e endpoint Prometheus `GET /metrics` na API FastAPI do BERTimbau.
   - **Privacidade (LGPD/PII)**: Logs do pipeline ABSA mascaram e-mails/telefones e omitem texto completo das avaliações por padrão.
 
 ---
@@ -197,16 +200,17 @@ YourFood.AI/
 ## Catálogo de Endpoints REST
 
 ### Autenticação & OAuth2 (`/api/v1/auth`)
-- `POST /register` — Cadastro de usuário (`Customer`, `StoreOwner`, `Admin`)
+- `POST /register` — Cadastro público de usuário (`Customer`, `StoreOwner`; `Admin` bloqueado com `403`)
 - `POST /login` — Autenticação com retorno de Access Token JWT + Refresh Token
 - `POST /refresh` — Rotação segura de Refresh Token
+- `POST /logout` — Revogação do Refresh Token ativo no banco
 - `POST /oauth2/authorize` — Emissão de Authorization Code com suporte a PKCE (`code_challenge`)
 - `POST /oauth2/token` — Troca de `authorization_code` (com verificação PKCE) ou `refresh_token` por JWT
 - `POST /oauth2/external` — Login/vinculação via provedor OAuth2 externo (Google, GitHub)
 - `GET /me` — Perfil autenticado
 
 ### Lojas e Cardápios (`/api/v1/stores`)
-- `GET /` — Listagem com filtro por busca e categoria
+- `GET /` — Listagem com filtro por busca, categoria e paginação opcional (`page`, `pageSize` + header `X-Total-Count`)
 - `GET /{storeId}` — Detalhes da loja e cardápio
 - `GET /mine` — Lojas do comerciante autenticado (`StoreOwner`, `Admin`)
 - `POST /` & `PUT /{storeId}` — Cadastro e atualização de estabelecimentos
@@ -214,14 +218,14 @@ YourFood.AI/
 
 ### Pedidos e Tracking por Estados (`/api/v1/orders`)
 - `POST /` — Criação de pedido com suporte a `Idempotency-Key` e geração de `LedgerEntry`
-- `GET /my` — Pedidos do cliente com linha do tempo de estados
-- `GET /merchant` — Pedidos recebidos pelas lojas do comerciante
+- `GET /my` — Pedidos do cliente com linha do tempo de estados e paginação opcional
+- `GET /merchant` — Pedidos recebidos pelas lojas do comerciante com paginação opcional
 - `GET /{orderId}` — Detalhes completos com itens, histórico de estados e ledger
-- `PATCH /{orderId}/status` — Transição validada na máquina de estados
+- `PATCH /{orderId}/status` — Transição validada na máquina de estados com controle de concorrência otimista
 
 ### Coleta de Avaliações & Anotações ABSA (`/api/v1/reviews`)
 - `POST /` — Submissão de avaliação em pedido entregue (com inferência opcional imediata e anotações)
-- `GET /` — Listagem filtrável por loja, pendentes de inferência ou conflitos (`onlyFlagged`)
+- `GET /` — Listagem filtrável por loja, pendentes de inferência ou conflitos (`onlyFlagged`) com paginação opcional
 - `PUT /{reviewId}/annotations` — Edição de anotações ground-truth e resolução de conflitos
 - `POST /{reviewId}/analyze` — Execução de inferência BERTimbau em avaliação específica
 - `POST /analyze-batch` — Inferência em lote sobre avaliações pendentes (`Admin`)
@@ -231,16 +235,22 @@ YourFood.AI/
 - `GET /health` — Saúde em tempo real da API FastAPI do BERTimbau
 - `GET /analytics` — Métricas consolidadas por aspecto e entidade de negócio
 - `POST /export` — Exportação canônica `.jsonl` ou `.csv` para `bertimbau-absa/data/raw/`
-- `POST /jobs` & `GET /jobs` — Disparo e monitoramento dos scripts Python do pipeline
+- `POST /jobs` & `GET /jobs` — Disparo (síncrono para dados, assíncrono via fila para treino/avaliação) e monitoramento dos scripts Python do pipeline
+- `POST /reload-models` — Hot-reload dos pesos treinados na API FastAPI sem reiniciar containers (`Admin`)
 - `POST /inference/analyze` — Proxy de inferência completa (Modelo 1 + Modelo 2)
 - `POST /inference/classify-sentiment` — Diagnóstico isolado do Modelo 2 por aspecto
 - `GET /audit-logs` — Consulta à trilha de auditoria imutável (`Admin`)
+
+### Métricas & Operação BERTimbau FastAPI (`:8000`)
+- `GET /health` — Readiness/liveness dos modelos carregados e versões
+- `GET /metrics` — Métricas no formato Prometheus (requisições, erros, p50/p95/p99 de latência, aspectos e sentimentos)
+- `POST /api/v1/admin/reload-models` — Recarregamento protegido por `X-Admin-Key`
 
 ---
 
 ## Execução Rápida com Docker Compose
 
-Suba toda a infraestrutura integrada com um único comando:
+Suba toda a infraestrutura integrada (opcionalmente copie [`.env.example`](./.env.example) para `.env` para customizar segredos, CORS e chaves):
 
 ```bash
 docker compose up -d --build
@@ -323,12 +333,13 @@ Na primeira execução, o [DatabaseSeeder.cs](./backend/src/YourFood.Infrastruct
 
 | Módulo | Suíte / Comando | Status |
 |---|---|---|
-| **Backend (.NET 10)** | `cd backend && dotnet test` | 5/5 testes xUnit aprovados (State Machine, Ledger, Persistência de Transições, Conflitos, Exportação Canônica) |
-| **Pipeline ML (Python)** | `cd bertimbau-absa && pytest tests/ -v` | 35/35 testes aprovados (unitários, API, E2E e 12 casos linguísticos) |
+| **Backend (.NET 10)** | `cd backend && dotnet test` | 9/9 testes xUnit aprovados (5 domínio/serviços + 4 integração HTTP com `WebApplicationFactory`: bloqueio de Admin, logout/revogação, RBAC e idempotência) |
+| **Pipeline ML (Python)** | `cd bertimbau-absa && pytest tests/ -v` | 37/37 testes aprovados sem warnings (unitários, API, `/metrics`, `/reload-models`, E2E e 12 casos linguísticos) |
 | **Delivery Web** | `cd web-delivery && npm run build` | TypeScript strict + Vite production bundle + layout mobile responsivo |
 | **Pipeline Console Web** | `cd web-pipeline-console && npm run build` | TypeScript strict + Vite production bundle + layout mobile responsivo |
 | **Delivery Mobile (RN)** | `cd mobile-delivery && npm run typecheck` | TypeScript strict verificado sem erros |
-| **Docker Compose Stack** | `docker compose up -d --build` | 5 serviços em execução validados com smoke test (Orders PATCH + Pipeline `Export`/`FullDataPreparation` exit 0) |
+| **CI/CD (GitHub Actions)** | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) | Pipeline automatizado para .NET, pytest, Web Delivery, Pipeline Console e Mobile |
+| **Docker Compose Stack** | `docker compose up -d --build` | 5 serviços em execução validados com smoke tests ponta a ponta |
 
 ---
 

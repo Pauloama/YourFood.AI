@@ -43,6 +43,11 @@ public class PipelineController : ControllerBase
     public async Task<ActionResult<AbsaHealthDto>> GetAbsaHealth(CancellationToken ct) =>
         Ok(await _absaClient.CheckHealthAsync(ct));
 
+    [HttpPost("reload-models")]
+    [Authorize(Roles = "Admin")]
+    public async Task<ActionResult<AbsaHealthDto>> ReloadModels(CancellationToken ct) =>
+        Ok(await _absaClient.ReloadModelsAsync(_correlation.CorrelationId, ct));
+
     [HttpGet("analytics")]
     public async Task<ActionResult<PipelineAnalyticsDto>> GetAnalytics([FromQuery] Guid? storeId, CancellationToken ct) =>
         Ok(await _pipelineService.GetAnalyticsAsync(storeId, ct));

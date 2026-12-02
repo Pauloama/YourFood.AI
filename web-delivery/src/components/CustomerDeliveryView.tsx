@@ -37,7 +37,10 @@ function getCategoryVisual(category: string): { coverClass: string; emoji: strin
 }
 
 export function CustomerDeliveryView() {
-  const [tab, setTab] = useState<'explore' | 'orders' | 'reviews'>('explore');
+  const [tab, setTab] = useState<'explore' | 'orders' | 'reviews'>(() => {
+    const hash = window.location.hash.replace('#', '');
+    return hash === 'orders' || hash === 'reviews' ? hash : 'explore';
+  });
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStore, setSelectedStore] = useState<Store | null>(null);
   const [search, setSearch] = useState('');
@@ -81,6 +84,20 @@ export function CustomerDeliveryView() {
   useEffect(() => {
     loadAll();
   }, []);
+
+  useEffect(() => {
+    window.history.replaceState(null, '', `#${tab}`);
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== 'orders') return;
+    const hasActive = orders.some((o) => o.status !== 'Delivered' && o.status !== 'Cancelled');
+    if (!hasActive) return;
+    const timer = window.setInterval(() => {
+      loadAll();
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [tab, orders]);
 
   const categories = ['Todos', ...Array.from(new Set(stores.map((s) => s.category)))];
   const visibleStores =

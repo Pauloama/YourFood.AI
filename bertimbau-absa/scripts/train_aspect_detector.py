@@ -28,9 +28,18 @@ from absa.models.aspect_detector import (
     compute_pos_weights,
     train_aspect_detector,
 )
+from absa.preprocessing import compute_truncation_stats
 from absa.taxonomy import load_taxonomy
 
 logger = get_logger(__name__)
+
+
+def _check_validation_gate(report_path: Path) -> bool:
+    if not report_path.exists():
+        return True
+    with open(report_path, "r", encoding="utf-8") as f:
+        report = json.load(f)
+    return report.get("status") != "rejected"
 
 
 def main() -> int:
@@ -40,11 +49,25 @@ def main() -> int:
         required=True,
         help="Path to training config YAML",
     )
+    parser.add_argument(
+        "--resume-from-checkpoint",
+        default=None,
+        help="Optional local checkpoint directory to resume training from",
+    )
+    parser.add_argument(
+        "--validation-report",
+        default="reports/validation/validation_report.json",
+        help="Validation report path used to block training if status is rejected",
+    )
     args = parser.parse_args()
 
     config_path = Path(args.config)
     if not config_path.exists():
         print(f"Error: Config file not found: {config_path}", file=sys.stderr)
+        return 1
+
+    if not _check_validation_gate(Path(args.validation_report)):
+        print("Error: Dataset validation status is 'rejected'. Training aborted.", file=sys.stderr)
         return 1
 
     setup_logging(level="INFO")
@@ -84,9 +107,12 @@ def main() -> int:
     # Compute pos_weight from training set only
     pos_weights = compute_pos_weights(train_labels)
 
-    tokenizer = AutoTokenizer.from_pretrained(cfg.model.base_model)
+    model_source = args.resume_from_checkpoint or cfg.model.base_model
+    tokenizer = AutoTokenizer.from_pretrained(model_source)
+    truncation_stats = compute_truncation_stats(train_texts, tokenizer, max_length=cfg.data.max_length)
+    logger.info("aspect_truncation_stats", **truncation_stats)
     detector = AspectDetector(
-        base_model_name=cfg.model.base_model,
+        base_model_name=model_source,
         num_labels=cfg.model.num_labels,
         pos_weight=pos_weights,
     )

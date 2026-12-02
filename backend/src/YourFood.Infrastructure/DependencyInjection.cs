@@ -37,6 +37,9 @@ public static class DependencyInjection
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuditTrailService, AuditTrailService>();
         services.AddScoped<IPipelineProcessRunner, PipelineProcessRunner>();
+        services.AddSingleton<InMemoryPipelineJobQueue>();
+        services.AddSingleton<IPipelineJobQueue>(sp => sp.GetRequiredService<InMemoryPipelineJobQueue>());
+        services.AddHostedService<PipelineJobBackgroundService>();
 
         services.AddHttpClient<IAbsaInferenceClient, AbsaInferenceClient>();
 

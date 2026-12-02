@@ -25,8 +25,16 @@ public interface IAuditTrailService
 public interface IAbsaInferenceClient
 {
     Task<AbsaHealthDto> CheckHealthAsync(CancellationToken ct = default);
+    Task<AbsaHealthDto> ReloadModelsAsync(string? correlationId = null, CancellationToken ct = default);
     Task<AbsaAnalysisResponseDto> AnalyzeAsync(string reviewId, string text, string? correlationId = null, CancellationToken ct = default);
     Task<DiagnosticSentimentResponseDto> ClassifySentimentAsync(string text, string aspect, string? correlationId = null, CancellationToken ct = default);
+}
+
+public record PipelineJobWorkItem(Guid JobId, PipelineStepType Step, string DatasetFileName, int Seed, Guid ActorUserId);
+
+public interface IPipelineJobQueue
+{
+    ValueTask EnqueueAsync(PipelineJobWorkItem item, CancellationToken ct = default);
 }
 
 public interface IPipelineProcessRunner
